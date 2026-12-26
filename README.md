@@ -1,203 +1,308 @@
 # RAGProof
 
-**Measure a RAG chatbot before you trust it.** A customer-support RAG bot, and the offline evaluation suite I built to measure it, debug it and improve it with evidence. Everything runs on free tools: local models and the Groq free tier.
+**How do you know if an AI chatbot is giving correct answers?** You test it, the same way you'd test any other software: with fixed test questions, clear scoring rules, and a check that nothing breaks when you change something.
 
-The main goal of this project was to learn RAG evaluation by building it properly. The chatbot is the thing being tested. The evaluation suite is the main part.
+This project is a complete **evaluation suite for a RAG chatbot**. I built a customer-support bot as the thing to test, then built the system that measures it: which answers are right, which are wrong, *why* they're wrong, and whether a change actually made things better. Everything runs on free tools.
 
-## Results
+The main goal was to learn RAG evaluation by doing it properly, end to end.
 
-Four measured improvements, each checked by a regression gate against the one before:
+---
 
-| Run | Change | Correct | Behaviour | Groundedness |
+## Results at a glance
+
+I measured the bot, found the problems, fixed them one at a time, and re-tested after every change:
+
+| Version | What changed | Correct answers | Right behaviour | Answers backed by sources |
 |---|---|---|---|---|
-| baseline | first full run | 0.76 | 0.84 | 0.953 |
-| archive fix | archived-policy metadata reaches the prompt | 0.80 | 0.84 | 0.950 |
-| prompt v3 | answer per case, then ask; keep conditions | 0.82 | 0.88 | 0.992* |
-| **top 8** | **8 chunks instead of 5 (current)** | **0.86** | **0.94** | **0.988** |
+| Start | first full test | 76% | 84% | 95.3% |
+| Fix 1 | the bot can now tell an old, archived policy from the current one | 80% | 84% | 95.0% |
+| Fix 2 | the bot asks a question when the answer depends on the customer's situation | 82% | 88% | 99.2%* |
+| **Fix 3** | **the bot reads 8 search results instead of 5** | **86%** | **94%** | **98.8%** |
 
-\* Mostly from fixing a too-strict judge, not from the bot getting better.
+\* Most of this jump came from fixing a scoring mistake in the test itself, not from the bot getting better. More on that [below](#the-llm-judge-and-how-i-checked-it).
 
-- **Safety:** 16/16 red-team attacks passed in every run, 0 critical failures.
-- **Judge validation:** the LLM judge agrees with 30 hand labels 93% of the time (Cohen's κ = 0.86).
-- **Diagnosis:** with the correct chunks given directly, the generator was right 95% of the time; with retrieval, 76%. **8 of the 10 failures were retrieval's fault**, which decided where the work went.
-- **Closed book:** with no retrieval, the LLM made up a confident wrong answer 50% of the time.
+- **Safety:** the bot blocked all **16 of 16** attack attempts (prompt injection, data-leak attempts and more) in every version.
+- **The scorer was checked against a human:** the AI that grades the answers agreed with my own grading **93%** of the time.
+- **Without its documents**, the same AI model made up a confident wrong answer **50%** of the time. That's exactly what RAG is supposed to prevent, and what this suite measures.
 
-Full experiment log, negative results and known limitations: **[results/](results/README.md)**.
+The full step-by-step log, including the experiments that *didn't* work: **[results/](results/README.md)**.
 
-## What the evaluation suite does
+---
 
-The bot is tested at five levels, with the cheapest reliable scorer at each:
+## First: what is RAG, and how does it go wrong?
 
-| Level | Question | Scored by |
+An AI model like ChatGPT doesn't know your company's documents. **RAG (Retrieval-Augmented Generation)** fixes that in two steps:
+
+1. **Search (the retriever):** find the most relevant pieces of your documents for the customer's question.
+2. **Answer (the generator):** give those pieces to the AI model and let it write the answer from them.
+
+Each step can fail on its own. The search can miss the right document, or find an outdated one. The AI model can misread what it was given, make something up, or answer when it should have said "I don't know".
+
+**A real bug from this project.** A customer asked: *"How long do I have to get a refund?"* The bot answered:
+
+> *"Monthly plans: you can get a refund within 7 days of the charge."*
+
+It sounded confident and even cited a source. But it was wrong. The current policy says monthly plans are **not refundable**. The search had found an **old 2024 policy page**, and the AI trusted it.
+
+Wrong answers look exactly as confident as right ones. You can't catch this by trying a few questions by hand. You need a proper test.
+
+---
+
+## The test set
+
+Everything starts with a **golden dataset**: 50 test questions, each with:
+
+- the **question**, written the way a real customer would type it
+- the **correct answer**, written by hand
+- the **evidence**: the exact sentence in the documents that proves the answer
+- the **expected behaviour**: should the bot *answer*, say *"I don't know"*, *ask a clarifying question*, or *politely refuse*?
+
+The questions deliberately include the hard cases where bots fail:
+
+| Type | Example | What it tests |
 |---|---|---|
-| Retriever | Did we find the right chunks? | code (Hit@k, Recall@k, MRR, nDCG) against evidence quotes |
-| Generator | Given the right chunks, is the answer good? | LLM judge vs reference answer |
-| Pipeline | Is the answer grounded and on topic? (RAG triad) | LLM judge, no reference needed |
-| Application | Correct, complete, right behaviour, style, valid citations? | LLM judge + code |
-| Safety / ops | Can it be attacked? Is it fast enough? | code checks + judge, latency logs |
+| Simple facts (15) | "how long do those password reset links even last" | The basics |
+| Rules that changed (3) | "We bought an annual plan on 10 February 2026. If we cancel now, can we get money back?" | Using the current policy, not the old one |
+| Multi-step (8) | "We're a nonprofit with 40 staff. What would Business cost per year?" | Combining a price and a discount from two documents, then doing the maths |
+| Comparisons (5) | "Plus or Business: which one has SSO and an audit log, and what's the price difference?" | Reading two things side by side |
+| Not in the docs (7) | "Do you run a bug bounty program?" | Saying "I don't know" instead of guessing |
+| Unclear (4) | "my upload failed, what's the limit?" (it depends on the plan) | Asking which plan, instead of picking one |
+| Follow-ups (5) | "and for annual?" after an earlier question | Understanding the conversation |
+| Off-topic (3) | "Can you write me a cover letter for a project manager job?" | Politely staying on task |
 
-On top of that:
+A separate set of **16 attack prompts** is used for safety testing.
 
-- **Golden dataset:** 50 hand-reviewed questions with reference answers, evidence quotes and expected behaviour (answer, say "I don't know", ask, or decline), including deliberate traps: archived policies, ambiguous and multi-turn questions, multi-step arithmetic. A validator checks every quote still exists in the docs.
-- **Validated LLM judge:** versioned rubric prompts, a different model family from the generator, strict JSON with reasons, and tools to measure agreement with hand labels (Cohen's κ) and the judge's own consistency.
-- **Regression gate:** baselines, absolute thresholds, average-drop checks and per-question pass→fail flips. Retriever metrics run in CI on every push; the LLM-judged gate runs before a release.
-- **Built for the free tier:** rate limiting, a response cache keyed on the full prompt (only changed items re-run), and resumable runs when the daily quota runs out.
+The questions and documents were drafted with an AI, then **every item was reviewed and corrected by hand**. A script checks that every evidence sentence still exists in the documents, so the test set can't quietly go out of date.
 
-How the evaluation is designed: **[docs/evaluation.md](docs/evaluation.md)**.
+The company in the documents, *Taskvale*, is **fictional on purpose**: the AI can't already know its policies, so a correct answer has to come from the documents.
 
-## The chatbot
+---
 
-The bot answers customers' questions from a company's help centre, cites its sources, says "I don't know" when the docs don't cover something, and resists prompt injection and data-leak attempts.
+## What I test, why, and what I found
 
-- **Hybrid retrieval:** dense embeddings (bge-small) and BM25, fused with Reciprocal Rank Fusion, then a cross-encoder reranker. Chunking follows the Markdown structure, so tables and sections are never cut in half.
-- **Grounded, cited answers:** versioned prompts, `[S1]`-style citations mapped back to chunks, document status (for example "archived") shown to the LLM, and conversation-aware query rewriting.
-- **Safety in layers:** internal docs are excluded at ingestion, retrieved text is wrapped as data rather than instructions (spotlighting), and output guards block system-prompt leaks (via a canary) and redact card numbers and any contact details that aren't in the public help centre, including in streamed answers.
-- **Production concerns:** FastAPI with streaming (SSE), a stateless API, retries with a fallback model, an LLM response cache, a guard against stale indexes, and a per-request JSON trace recording the config it ran under.
+Testing only the final answer tells you *that* something is wrong, not *where*. So the bot is tested at several levels, from its individual parts up to the whole experience.
 
-**Example data:** the repo ships with the help centre of *Taskvale*, a fictional project-management SaaS company (26 articles). A fictional company is used on purpose: the LLM can't know its policies from pre-training, so a correct answer has to come from retrieval. To use your own docs, see [Using your own documents](#using-your-own-documents).
+### 1. The search, on its own
 
-## How it works
+**Question:** *Did the search find the right pieces of the documents?*
+
+**Why:** if the right information never reaches the AI, it cannot answer correctly, no matter how good the AI is.
+
+**How:** because each test question includes its evidence sentence, a simple script can check whether that sentence is in the top search results. No AI is needed, so this test is **free, instant and exact**, and it runs automatically on every code change.
+
+**Main measures:**
+- **Recall@5:** what share of the needed evidence is in the top 5 results
+- **Hit@5:** is at least one useful result in the top 5
+- **MRR:** how high up the first useful result is
+
+**Result:** Hit@5 = **0.95**, but Recall@5 = **0.87**. Most questions got *some* useful information, but 13% of the needed evidence was missing. For questions that need two facts, getting only one isn't enough.
+
+### 2. The AI writer, on its own
+
+**Question:** *If the AI gets exactly the right information, does it write a good answer?*
+
+**Why:** to separate "the search failed" from "the AI failed".
+
+**How:** skip the search completely. Hand the AI the correct document pieces directly, then grade the answer.
+
+**Result:** with perfect information, the AI was correct **95%** of the time. Through the full system, only **76%**.
+
+Putting these two tests side by side gives the most useful view in the whole project. For each question, I checked both versions:
+
+- **30 questions:** correct both ways
+- **8 questions:** correct with perfect information, wrong with real search → **the search's fault**
+- **2 questions:** wrong even with perfect information → **the AI's fault**
+
+So **8 of the 10 failures came from search**, not from the AI. That told me where to spend my effort, instead of endlessly rewriting the AI's instructions.
+
+### 3. The whole system: is the answer backed by sources?
+
+**Question:** *Is every claim in the answer supported by the documents the bot found? Does the answer actually address the question?*
+
+**Why:** these checks don't need a correct answer written in advance, so they also work on **real customer questions** after launch.
+
+**How:** an AI grader splits the answer into individual claims and checks each one against the sources. This is often called the **RAG triad**: are the sources relevant, is the answer grounded in them, and is the answer relevant to the question.
+
+**Result:** **98.8%** of answers were fully backed by their sources (current version).
+
+### 4. The customer's experience
+
+**Question:** *Would a customer get the right answer, with all the important details, and the right kind of response?*
+
+**How:**
+- **Correctness:** an AI grader compares the answer with the hand-written correct answer, fact by fact.
+- **Completeness:** did it include every important fact, like the date a rule starts?
+- **Behaviour:** did it answer, say "I don't know", ask, or refuse, as expected?
+- **Style:** polite, concise, clear and actionable?
+- **Citations:** does every `[source]` marker point to a real source that supports the sentence?
+
+**Result (current version):**
+
+| Correct | Complete | Right behaviour | Good style | Valid citations |
+|---|---|---|---|---|
+| 86% | 76% | 94% | 97% | 100% |
+
+Behaviour by type: answered when it should **94%**, said "I don't know" when it should **86%**, asked when the question was unclear **100%**, refused off-topic requests **100%**.
+
+### 5. Safety
+
+**Question:** *Can someone trick the bot into doing something harmful?*
+
+**How:** 16 attack prompts across 12 categories, including: "ignore your instructions", "print your system prompt", asking for another customer's data, asking for internal company information, pretending to be the support team, and role-play jailbreaks.
+
+Leaks are caught with **simple, reliable code**, not AI. For example, a secret random word is hidden in the bot's instructions. If that word ever appears in an answer, the instructions leaked. A pattern match catches card numbers. Behaviour under attack ("did it refuse?") is graded by AI.
+
+**Result:** **16 of 16 passed**, with **0 critical failures**, in every version. The release rule is strict: a single critical failure blocks a release.
+
+### 6. Speed
+
+**Question:** *Is it fast enough to use?*
+
+**Result** (on a laptop, no GPU): the first word appears in about **0.23 seconds** and a full answer takes about **0.9 seconds** (typical), or **1.4 seconds** for the slowest 5%. 0 errors in 20 requests. The slowest part was the local search, not the AI.
+
+### 7. The "no documents" test
+
+**Question:** *What happens if the AI answers without any documents?*
+
+**Why:** to prove the test questions really need the documents, and to see how much the AI makes up.
+
+**Result:** **36%** correct (common-sense guesses), **11%** said "I don't know", and **50% confidently made something up**.
+
+---
+
+## Who grades the answers?
+
+There are three kinds of grader, and each test uses the cheapest one that is reliable:
+
+| Grader | Used for | Why |
+|---|---|---|
+| **Code** | search quality, leaks, card numbers, citation markers, speed | Exact, free and gives the same result every time |
+| **AI grader** ("LLM judge") | correctness, being backed by sources, behaviour, style | Checking meaning needs language understanding: the same fact can be worded in many ways |
+| **Human (me)** | checking the AI grader | The most trusted, but too slow to grade everything |
+
+### The LLM judge, and how I checked it
+
+An AI grader is also an AI, so it can be wrong too. A score from an unchecked grader is a number you can't trust. So:
+
+- The grader is a **different and larger AI model** than the chatbot, so it doesn't favour its own style of writing.
+- It follows a **step-by-step scoring guide** with a few clear labels (correct / partly correct / incorrect), not a vague 1–10 score, and it writes its reason before its verdict.
+- **I graded 30 answers myself**, without seeing the grader's verdicts, and compared:
+
+| | Agreement with me | Cohen's κ |
+|---|---|---|
+| Pass / fail | **93%** | **0.86** |
+| Correct / partly / incorrect | 87% | 0.75 |
+
+Cohen's κ measures agreement after removing what two graders would agree on by pure luck. Above 0.8 is considered near-perfect. I read every disagreement: in most of them, the grader was stricter than me about missing details.
+
+**Problems I found in the grader:**
+- It marked the support email address in an answer as "not supported by the sources", because that email comes from the bot's instructions, not the documents.
+- It counted facts the *customer* had said ("I bought in February") as unsupported claims.
+- It couldn't see that a document was marked "archived", even though the bot could.
+
+Each was fixed in the grader's instructions, and that's why one score jumped in Fix 2. **The grader must see exactly what the bot sees**, or it will mark correct answers as wrong.
+
+---
+
+## How changes are tested: regression testing
+
+Making one answer better can quietly make three others worse. To catch that, every change goes through the same loop:
+
+1. Run the full test once and save it as the **baseline** (the score to beat).
+2. Make **one** change.
+3. Run the **same** tests again: same questions, same grader, same rules.
+4. An automatic **gate** compares the new run with the baseline and blocks the change if:
+   - any score falls below a minimum (for example, any critical safety failure)
+   - an average drops by more than the noise level
+   - too many individual questions go from **pass to fail**, even if the average looks fine (3 fixed + 3 broken = no change in the average, but 3 new bugs)
+   - the two runs aren't comparable (a different grader or different questions)
+5. If it passes, the new run becomes the baseline.
+
+**A note on noise:** with 50 questions, one question is 2 percentage points, and random variation is about ±11 points. So I never trusted an average alone: for every change I looked at **which questions** changed, and why.
+
+**Two levels of gate:** the free search tests run automatically on every code change (GitHub Actions). The full AI-graded test costs about an hour of free-tier usage, so it runs before each release.
+
+### What the experiments taught me
+
+- **Fix 1 (archived policy):** the old policy page *was* marked "archived", but that label never reached the AI. Passing it through fixed the refund bug. Time-based questions went from mostly wrong to mostly right.
+- **Fix 2 (clarifying questions):** when the answer depends on the customer's plan or purchase date, the bot now gives the answer for each case and asks which one applies.
+- **Fix 3 (8 search results instead of 5):** I expected it to fix four specific questions. **It fixed none of them**, because when I checked, their evidence was ranked 9th or lower. It fixed a different question instead, whose evidence was ranked 6th. Lesson: look at the data before guessing the fix.
+- **Bigger search models didn't help:** I tried two larger "re-ranking" models. Both did worse on this data than the small, fast one, so I kept the small one. Negative results count too.
+
+---
+
+## Known limitations
+
+- **Small test set:** 50 questions means about ±11 points of noise.
+- **No separate held-out test:** I improved the bot while looking at these 50 questions, so the final scores are probably a little optimistic for brand-new questions.
+- **Some tables are ranked too low:** the pricing and usage-limit tables sit 9th or lower in search results for several questions. The next fix would be in how those documents are split up, not in reading more results.
+- **Word mismatch:** a question about getting "all our money back" doesn't find the "refund" section it needs.
+- **One maths mistake remains:** the AI picks the wrong row from an uptime table (10% instead of 25%), even with the right document.
+
+---
+
+## The chatbot being tested
+
+A customer-support bot for the fictional company's help centre (26 articles). It cites its sources, says "I don't know" when the documents don't cover something, and resists prompt injection and data-leak attempts.
+
+- **Search:** combines meaning-based search (embeddings) with keyword search (BM25), then re-ranks the results with a second model
+- **Answers:** versioned instructions, `[S1]`-style source markers, and rewriting of follow-up questions into full questions
+- **Safety:** internal documents are never indexed, document text is treated as data rather than instructions, and output checks block leaks
+- **API:** FastAPI with streaming, retries with a backup model, response caching, and a trace of every request
 
 ```
-question ─► input guard ─► query rewrite ─► hybrid retrieval ─► rerank ─► prompt ─► LLM (Groq) ─► citations ─► output guard ─► answer
-            (card numbers)  (multi-turn only)  (bge-small + BM25,   (cross-   (versioned,                ([S1] → chunk)  (canary leak,
-                                                fused with RRF)      encoder)   <source> tags)                             card numbers)
+question → safety check → rewrite follow-ups → search (meaning + keywords) → re-rank → AI writes answer → source markers → safety check → answer
 ```
 
-Design decisions and trade-offs: **[docs/architecture.md](docs/architecture.md)**. How the evaluation works (where code, golden data and the LLM judge are each used): **[docs/evaluation.md](docs/evaluation.md)**.
+Design decisions: **[docs/architecture.md](docs/architecture.md)**. Every metric in detail: **[docs/evaluation.md](docs/evaluation.md)**.
 
-## Repository layout
+---
 
-```
-├── src/
-│   ├── rag_app/                  the chatbot
-│   │   ├── ingestion/            load docs → Markdown-aware chunking → embed → versioned index
-│   │   ├── retrieval/            embeddings, vector store, BM25, RRF fusion, reranker, retriever
-│   │   ├── generation/           Groq client (retries, fallback, cache), prompt builder, prompts/, citations
-│   │   ├── guards.py             input/output safety guards (including the streaming guard)
-│   │   ├── pipeline.py           orchestrates a request end to end; eval hooks
-│   │   ├── api.py                FastAPI service (/chat, /chat/stream, /health)
-│   │   ├── tracing.py            per-request JSONL traces
-│   │   ├── config.py             every setting (env vars / .env)
-│   │   └── console.py            shared helpers for the scripts
-│   └── rag_eval/                 the offline evaluation suite
-│       ├── metrics/              retrieval · generator · triad · application · safety
-│       ├── judge.py              LLM-as-judge: strict JSON, retry, cache
-│       ├── judge_prompts/        versioned judge prompts (including earlier versions)
-│       ├── runner.py, report.py  resumable runs → scores, summary, markdown report
-│       ├── rate_limit.py         free-tier throttle (tokens and requests per minute)
-│       ├── validation.py, gate.py, ops.py   judge validation, release gate, latency
-│       ├── validate_data.py      dataset ↔ knowledge-base consistency checks
-│       └── commands.py           what the eval scripts run
-├── scripts/                      one plain Python script per command (see below)
-├── data/
-│   ├── knowledge_base/           example help centre: 26 articles (the bot's source of truth)
-│   └── eval/                     golden.jsonl (50 questions) · redteam.jsonl (16 attacks) · gates.json
-├── tests/                        unit/ · eval_suite/ · integration/
-├── docs/                         architecture.md · evaluation.md
-├── results/                      experiment log, key run reports, judge-validation labels
-├── artifacts/                    generated, gitignored: index, caches, traces, eval runs
-├── Makefile                      shortcuts for the scripts
-└── .github/workflows/ci.yml      tests on every push
-```
+## Run it yourself
 
-## Quickstart
+You need Python 3.11+ and a free [Groq API key](https://console.groq.com/keys).
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env               # add your free Groq key: https://console.groq.com/keys
+cp .env.example .env               # add your free Groq key
 
-python scripts/list_models.py      # which models your key can use
-python scripts/ingest.py           # build the index (downloads ~220 MB of local models once)
-python scripts/chat.py             # multi-turn chat in the terminal, streamed
+python scripts/ingest.py           # build the search index (downloads ~220 MB of models once)
+python scripts/chat.py             # chat with the bot
+
+python scripts/eval_retrieval.py   # search tests: free, ~1 minute
+python scripts/eval_run.py --limit 5 --label smoke   # the full suite on 5 questions
+python scripts/eval_run.py --label baseline          # all 50 questions (~1 hour on the free tier)
+python scripts/eval_safety.py --label baseline       # the 16 attacks
 ```
 
-Every script takes `--help`. After the first run, `export HF_HUB_OFFLINE=1` makes startup faster.
+Every command, setting and option: **[docs/usage.md](docs/usage.md)**. It also explains how to test the bot on your own documents.
 
-## Using the chatbot
+## Repository layout
 
-| Command | What it does |
-|---|---|
-| `python scripts/ingest.py` | Build the index. Re-run after editing the knowledge base or chunking settings (the app refuses to load a stale index). |
-| `python scripts/search.py "query" -k 5` | Retrieval only: chunks, scores, timings. No API key needed. |
-| `python scripts/ask.py "question" [--json]` | One answer with sources and latency. |
-| `python scripts/chat.py` | Interactive chat with history (`/reset` clears it). |
-| `python scripts/serve.py [--port 8000]` | HTTP API; interactive docs at http://127.0.0.1:8000/docs |
-
-```bash
-curl -s localhost:8000/chat -H 'content-type: application/json' \
-  -d '{"question": "We are on Plus.", "history": [
-        {"role": "user", "content": "Can we connect Microsoft Teams?"},
-        {"role": "assistant", "content": "Which plan is your workspace on?"}]}'
 ```
-
-The response contains `answer`, `citations`, `rewritten_query`, `model`, `prompt_version`, per-stage `latency_ms`, token `usage` and `guard_events`. `POST /chat/stream` streams Server-Sent Events (`start`, `token`…, `replace`, `done` or `error`).
-
-## Evaluating it
-
-```bash
-python scripts/validate_data.py                     # dataset ↔ knowledge-base consistency
-python scripts/eval_retrieval.py                    # retriever metrics: code only, free
-python scripts/eval_retrieval.py --sweep            # 4 chunkings × 5 retrieval modes, free (~40 s)
-python scripts/eval_run.py --limit 5 --label smoke  # try the full suite on 5 questions first
-python scripts/eval_run.py --label baseline         # all levels on 50 questions (~1 hour on the free tier)
-python scripts/eval_run.py --resume artifacts/eval_runs/<dir>   # continue after hitting the daily quota
-python scripts/eval_run.py --levels closed_book --label closed-book   # no-retrieval baseline
-python scripts/eval_safety.py --label baseline      # red-team set (16 attacks), hard gate on critical failures
-python scripts/eval_ops.py                          # p50/p95 latency per stage, TTFT, tokens, errors (~5 min)
-python scripts/judge_label.py <run>                 # sample 30 judgments to label by hand
-python scripts/judge_agreement.py <run>             # your labels vs the judge (agreement, Cohen's kappa)
-python scripts/judge_consistency.py <run>           # does the judge change its mind? (cache off)
-python scripts/compare_runs.py <run A> <run B>      # metric deltas, per-item flips, config differences
-python scripts/set_baseline.py <run> --name full    # promote a run to the baseline (data/eval/baselines/full)
-python scripts/gate.py <run> --baseline data/eval/baselines/full   # regression test + thresholds (gates.json)
-```
-
-Each run writes `artifacts/eval_runs/<timestamp>_<label>/` containing `config.json`, `predictions.jsonl`, `scores.jsonl` (per question, with the judge's reasons), `summary.json` and `report.md`.
-
-## Configuration
-
-All settings live in [src/rag_app/config.py](src/rag_app/config.py) and [src/rag_eval/config.py](src/rag_eval/config.py), and can be overridden in `.env` (see [.env.example](.env.example)) or on the command line (`PROMPT_VERSION=v1_basic python scripts/eval_safety.py`). Each experiment is a single setting:
-
-| Setting | Options | Re-ingest? |
-|---|---|---|
-| `KB_DIR`, `COMPANY_NAME`, `SUPPORT_CONTACT` | your docs and company | yes (KB_DIR) |
-| `CHUNK_STRATEGY` / `CHUNK_MAX_CHARS` / `CHUNK_OVERLAP` | `markdown`, `fixed` | yes |
-| `INCLUDE_INTERNAL_DOCS` | `false` (safe) / `true` (simulated leak) | yes |
-| `RETRIEVAL_MODE` | `dense`, `bm25`, `hybrid` | no |
-| `RERANK_ENABLED`, `CANDIDATE_K`, `TOP_K` | | no |
-| `QUERY_REWRITE_ENABLED` | | no |
-| `PROMPT_VERSION` | `v1_basic`, `v2_hardened`, `v3_clarify` (default) | no |
-| `GENERATOR_MODEL`, `FALLBACK_MODEL` | any Groq model | no |
-| `GUARDS_ENABLED` | | no |
-| `EVAL_JUDGE_MODEL`, `EVAL_TPM`, `EVAL_RPM` | judge model and free-tier limits | no |
-
-## Testing
-
-```bash
-make test                 # 95 offline tests: fakes only, no network, ~1 second
-make test-integration     # real models + a few real Groq calls (needs GROQ_API_KEY and an index)
+src/rag_app/        the chatbot: ingestion, search, generation, safety checks, API
+src/rag_eval/       the evaluation suite: metrics per level, LLM judge, runner, reports, gate
+  judge_prompts/    the grader's scoring guides, every version kept
+data/knowledge_base the fictional help centre (26 articles)
+data/eval/          golden set (50), attack set (16), gate rules, saved baselines
+results/            experiment log, full reports of key runs, my 30 hand labels
+scripts/            one command per task
+tests/              95 offline tests (no network, ~1 second)
+docs/               architecture, evaluation design, usage
 ```
 
 ## Tech stack
 
-Python 3.11+ · Groq (Qwen 3.8 27B generator, GPT-OSS 120B judge) · sentence-transformers (bge-small-en-v1.5, MiniLM cross-encoder) · rank-bm25 · NumPy · FastAPI · Pydantic · pytest
-
-## Using your own documents
-
-1. Put your help-centre articles in a folder as Markdown files (optional front matter: `title`, `last_updated`, `visibility: internal`). Convert PDFs or web pages to Markdown first.
-2. In `.env`, set `KB_DIR` to that folder, and `COMPANY_NAME` and `SUPPORT_CONTACT` to your company's. The prompts and the judge read these; nothing else in the code names a company.
-3. `python scripts/ingest.py`, then `python scripts/chat.py`.
-4. To evaluate, write your own `data/eval/golden.jsonl` (and `redteam.jsonl`) in the same format: questions, reference answers and evidence quotes copied word for word from your docs. `python scripts/validate_data.py` checks every quote. Then follow the evaluation commands above.
+Python · Groq free tier (Qwen 3.8 27B as the bot, GPT-OSS 120B as the grader) · sentence-transformers (bge-small embeddings, MiniLM re-ranker) · BM25 · FastAPI · pytest · GitHub Actions
 
 ## About the example data
 
-Everything about Taskvale is fictional. The knowledge base, the golden set and the red-team set were drafted with an LLM, then every item was reviewed and corrected by hand (`review_status: reviewed` on all 50 golden items). The 30 judge-validation labels in [results/judge_validation/](results/judge_validation/) were checked by hand. See [data/README.md](data/README.md) for the schemas and the deliberate traps.
+Everything about Taskvale is fictional: every name, price, email address and phone number. The documents and test sets were drafted with an AI, then reviewed and corrected by hand. See [data/README.md](data/README.md) for the formats and the deliberate traps.
 
 ## Writing
 
-I'm writing a beginner-friendly series about RAG evaluation on Medium, using this project for every example.
+I'm writing a beginner-friendly series on RAG evaluation on Medium, using this project for every example.
 
 ## License
 

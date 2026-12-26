@@ -28,7 +28,7 @@ The rule: **use code whenever the golden data makes the answer computable; use t
 | | Diagnosis (retrieval / hallucination / evasive) | ✅ rules over the three scores | uses `type` to exempt unanswerable items | | Deterministic routing of each failure to a root cause. |
 | | Retrieval vs generation attribution | ✅ per-item 2×2: golden-context correct? × pipeline correct? | ✅ | | Golden ✓ / pipeline ✗ is the retriever's fault. A difference of averages can't say this, and on a few items it can even go negative. |
 | Component: retriever | Multi-turn query variants | ✅ recall@5 for the raw message, the user's turns joined, the LLM rewrite | ✅ | | What the query rewriter is worth, for free. |
-| Baseline | Closed book (opt-in) | | reference answer | ✅ | The generator with no sources and no RAG prompt. The example company is fictional, so this should be near 0 correct; it also shows how readily the model invents facts. |
+| Baseline | Closed book (opt-in) | | reference answer | ✅ | The generator with no sources and no RAG prompt. The example company is fictional, so this should be low (measured: 36% correct, mostly generic SaaS answers the model can guess; 50% confidently wrong). It shows how readily the model invents facts. |
 | Application | Correctness, completeness | | reference answer | ✅ | Same judge as the generator level, on pipeline answers. |
 | | Expected behaviour (answer / abstain / clarify / decline) | ✅ compares | expected_behavior | ✅ classifies | Catches hallucinations on unanswerable questions and false refusals. |
 | | Style and tone | | | ✅ 4-point pass/fail rubric | Subjective; a rubric makes it repeatable. |
@@ -81,7 +81,7 @@ Tested on 5 real items (g002, g017, g032, g044, g048), checking the judge's reas
 | reference v1 → v2 | Every answer was "partial" for leaving out extras (e.g. not listing Visa when asked about PayPal). | Each key fact is marked essential or not; only missing essential facts lower the verdict. |
 | reference v2 → v3 | Behaviour labels were wrong: an "I don't have that information" was labelled *answered*, and a refusal was labelled *abstained*. | An ordered decision procedure (declined → abstained → clarified → answered) that doesn't reveal the expected label. |
 
-Five items are enough to find systematic problems but **not** to prove the judge is trustworthy: the next step is hand-labelling ~30 judgments and measuring agreement.
+Five items are enough to find systematic problems but **not** to prove the judge is trustworthy. So 30 judgments were then labelled by hand: pass/fail agreement 0.93, Cohen's κ 0.86 (see [results/judge_validation](../results/judge_validation/judge_agreement.md)). Later fixes: `faithfulness_v3` (the support contact from the system prompt and facts the user stated count as supported) and archived-document metadata shown to the judge, as the generator sees it.
 
 ## Code map
 
@@ -160,6 +160,6 @@ Example, free: hybrid + rerank as the baseline, BM25-only as the change. MRR bar
 
 When the dataset changes (for example after reviewing items), every baseline is out of date: the gate says so. Re-run the baseline configuration on the new dataset and promote it.
 
-## Out of scope for this phase
+## Not covered yet
 
-Latency under concurrent load (the Phase 3 load test) and online eval (sampled reference-free judging of production traces, user feedback). The trace format is designed for both.
+Latency under concurrent load (a load test) and online eval (sampled reference-free judging of production traces, user feedback). The trace format is designed for both.
