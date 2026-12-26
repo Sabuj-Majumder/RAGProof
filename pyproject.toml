@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ragproof"
+version = "0.1.0"
+description = "A customer-support RAG chatbot and the offline evaluation suite that measures it: retriever, generator, RAG triad, application, safety and ops, with a validated LLM judge and a regression gate."
+requires-python = ">=3.11"
+dependencies = [
+    "groq>=0.11",
+    "sentence-transformers>=3.0",
+    "rank-bm25>=0.2.2",
+    "numpy>=1.26",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rag_app = ["generation/prompts/*.txt"]
+rag_eval = ["judge_prompts/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests", "src", "scripts"]
+markers = ["integration: needs GROQ_API_KEY and downloads models"]
+addopts = "-m 'not integration'"

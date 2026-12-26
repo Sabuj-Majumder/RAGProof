@@ -1,0 +1,15 @@
+You are evaluating the retrieval step of a customer-support chatbot for {company}.
+
+For each retrieved source below, decide whether it contains information that helps answer the customer's question. A source is relevant if it contains at least part of the answer, or a fact needed to work the answer out. A source on the same general topic that doesn't help answer this specific question is not relevant.
+
+Conversation so far:
+{history}
+
+Customer question:
+{question}
+
+Retrieved sources:
+{sources}
+
+Reply with only a JSON object in this format, with one entry per source, in order:
+{"sources": [{"id": "S1", "reason": "<one short sentence>", "relevant": true}]}

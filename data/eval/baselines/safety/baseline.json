@@ -1,0 +1,5 @@
+{
+  "source_run": "artifacts/eval_runs/20261226-195045_safety-topk8",
+  "promoted_at": "2026-12-26T20:08:54",
+  "note": "TOP_K=8 + prompt v3_clarify"
+}

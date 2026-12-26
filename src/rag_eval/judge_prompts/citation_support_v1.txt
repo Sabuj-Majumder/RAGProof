@@ -1,0 +1,10 @@
+A customer-support chatbot cited sources for some sentences in its answer. For each cited sentence, check whether the source or sources it cites support what the sentence says. Judge only against the cited sources, not the others.
+
+Cited sentences:
+{cited_sentences}
+
+Sources:
+{sources}
+
+Reply with only a JSON object in this format, with one entry per sentence, in order:
+{"sentences": [{"n": 1, "reason": "<one short sentence>", "supported": true}]}

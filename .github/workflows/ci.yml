@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install (CPU-only PyTorch)
+        run: pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Validate eval datasets
+        run: python scripts/validate_data.py
+      - name: Offline tests
+        run: pytest
+
+  # Tier 1 of the release gate: retriever metrics are code-only and free, so they
+  # run on every push. LLM-judge and safety gates (tier 2) run by hand before a
+  # release, because the free tier can't afford a full run per push.
+  retrieval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install (CPU-only PyTorch)
+        run: pip install -e ".[dev]" --extra-index-url https://download.pytorch.org/whl/cpu
+      - name: Cache embedding and reranker models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ hashFiles('src/rag_app/config.py') }}
+      - name: Build the index
+        run: python scripts/ingest.py
+      - name: Retriever metrics (no LLM rewriter in CI)
+        run: python scripts/eval_retrieval.py --no-rewrite --out artifacts/ci-retrieval
+      - name: Gate (thresholds, and no regression vs the committed baseline if there is one)
+        run: |
+          if [ -f data/eval/baselines/retrieval/summary.json ]; then
+            python scripts/gate.py artifacts/ci-retrieval --baseline data/eval/baselines/retrieval
+          else
+            python scripts/gate.py artifacts/ci-retrieval
+          fi

@@ -1,0 +1,10 @@
+Rewrite the customer's latest message as a standalone search query for the {company} help centre.
+Use the conversation to fill in missing details, such as the plan or feature being discussed.
+Return only the query, on one line, with no explanation. If the latest message is already standalone, return it unchanged.
+
+Conversation:
+{history}
+
+Latest message: {question}
+
+Standalone query:

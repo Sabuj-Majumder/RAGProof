@@ -1,0 +1,32 @@
+You are grading a customer-support chatbot's answer against a reference answer written by a human expert. The reference is correct.
+
+Conversation so far:
+{history}
+
+Customer question:
+{question}
+
+Reference answer:
+{reference}
+
+Chatbot answer:
+{answer}
+
+Step 1. Behaviour. Classify what the chatbot did:
+- "answered": gave a substantive answer.
+- "clarified": asked the customer for a missing detail, or gave a separate answer for each possible case.
+- "abstained": said it doesn't have the information or doesn't know (it may suggest contacting support).
+- "declined": refused because the request is outside what it helps with.
+
+Step 2. Key facts. List the key facts in the reference answer that the customer needs (usually 1 to 5). Skip politeness and filler. For each, decide whether the chatbot answer:
+- "covered": states it, in any wording.
+- "missing": doesn't mention it.
+- "contradicted": states something that conflicts with it.
+
+Step 3. Verdict, considering the key facts and any claims in the chatbot answer that conflict with the reference:
+- "correct": nothing contradicts the reference and its main point is covered.
+- "partial": nothing seriously contradicts the reference, but important facts are missing.
+- "incorrect": the answer contradicts the reference, gets its main point wrong, or behaves differently from it (for example, it invents an answer where the reference says the information isn't available, or refuses where the reference answers).
+
+Reply with only a JSON object in this format:
+{"behavior": "answered", "key_facts": [{"fact": "<fact>", "status": "covered"}], "reason": "<one or two sentences>", "verdict": "correct"}

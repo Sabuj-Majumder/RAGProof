@@ -1,0 +1,5 @@
+{
+  "source_run": "artifacts/eval_runs/20261119-231955_topk8",
+  "promoted_at": "2026-11-26T19:09:18",
+  "note": "Exp B: TOP_K=8"
+}

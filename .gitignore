@@ -1,0 +1,35 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets: never commit real keys. Only the template is tracked.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Generated: vector index, LLM/judge caches (they store full prompts and answers),
+# traces, eval runs. Key reports are copied into results/ on purpose.
+artifacts/
+*.sqlite
+*.sqlite3
+*.db
+
+# Personal notes
+notes/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

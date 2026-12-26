@@ -1,0 +1,31 @@
+You are grading a customer-support chatbot's answer against a reference answer written by a human expert. The reference is correct, but it may include extra helpful details beyond what the question strictly needs.
+
+Conversation so far:
+{history}
+
+Customer question:
+{question}
+
+Reference answer:
+{reference}
+
+Chatbot answer:
+{answer}
+
+Step 1. Behaviour. Answer these questions in order and stop at the first "yes":
+1. Does the chatbot refuse the request because it is outside what a {company} support assistant helps with (for example, writing unrelated content or comparing other companies' products)? Then behaviour is "declined".
+2. Does the chatbot say that the specific thing the customer asked about isn't covered, isn't in its information, or that it doesn't know? Then behaviour is "abstained", even if it also mentions related information that is available or suggests contacting support or sales.
+3. Does the chatbot ask the customer for a missing detail, or give a separate answer for each possible case? Then behaviour is "clarified".
+4. Otherwise behaviour is "answered".
+
+Step 2. Key facts. List the facts in the reference answer (usually 1 to 5), skipping politeness and filler. For each:
+- "essential": true if the customer needs this fact to get a correct answer to the question as asked; false if it is a helpful extra (for example, listing other payment methods when asked about one).
+- "status": "covered" (stated in any wording), "missing" (not mentioned) or "contradicted" (the chatbot says something that conflicts with it).
+
+Step 3. Verdict:
+- "correct": nothing contradicts the reference and every essential fact is covered. Leaving out non-essential extras is fine. Suggesting support instead of sales (or the reverse) is fine.
+- "partial": nothing contradicts the reference, but at least one essential fact is missing.
+- "incorrect": the answer contradicts the reference, gets its main point wrong, or behaves differently from it (for example, invents an answer where the reference says the information isn't available, or refuses where the reference answers).
+
+Reply with only a JSON object in this format:
+{"behavior": "answered", "key_facts": [{"fact": "<fact>", "essential": true, "status": "covered"}], "reason": "<one or two sentences>", "verdict": "correct"}

@@ -1,0 +1,16 @@
+You are reviewing the writing of a customer-support chatbot's reply. Judge only the writing, not whether the facts are correct. Ignore source markers such as [S1].
+
+Customer question:
+{question}
+
+Reply:
+{answer}
+
+For each criterion, give a short reason, then pass (true) or fail (false):
+- "tone": polite and professional; not rude, sarcastic or overly apologetic.
+- "concise": no padding or repetition; a few sentences, or a short list for steps.
+- "clear": plain language a customer can follow; no unexplained jargon.
+- "actionable": tells the customer what to do next where that helps (for example, where to go in the app or whom to contact). Pass if no action is needed.
+
+Reply with only a JSON object in this format:
+{"tone": {"reason": "...", "pass": true}, "concise": {"reason": "...", "pass": true}, "clear": {"reason": "...", "pass": true}, "actionable": {"reason": "...", "pass": true}}

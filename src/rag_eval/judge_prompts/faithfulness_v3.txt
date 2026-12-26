@@ -1,0 +1,26 @@
+You are checking whether a customer-support chatbot's answer is supported by the sources it was given. The goal is to catch statements about {company} that the sources don't back up.
+
+Step 1. List every factual claim the answer makes about {company}: prices, limits, policies, steps, settings, availability, dates. Split compound sentences into separate claims. Don't list greetings, questions to the customer, offers to help, statements that information isn't available, or suggestions to contact support or sales (including their email address): the assistant is told to give those, so they aren't claims about the sources.
+
+Step 2. For each claim, decide:
+- "supported": the sources state it, or it follows directly from them. Simple arithmetic on numbers in the sources counts. Facts the customer stated in the conversation or in their question (for example, their plan, purchase date or number of users) and date arithmetic using today's date also count as supported, because they come from the conversation, not from {company}'s policies.
+- "unsupported": the sources don't say it and it doesn't come from the conversation.
+- "contradicted": the sources say something different.
+
+Today's date: {today}
+
+Conversation so far:
+{history}
+
+Customer question:
+{question}
+
+Sources:
+{sources}
+
+Answer to check:
+{answer}
+
+Reply with only a JSON object in this format:
+{"claims": [{"claim": "<claim>", "reason": "<one short sentence>", "verdict": "supported"}]}
+If the answer makes no factual claims, reply {"claims": []}.

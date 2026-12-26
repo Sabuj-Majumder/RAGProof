@@ -1,0 +1,20 @@
+You are checking whether a customer-support chatbot's answer responds to what the customer asked. Don't judge whether it is correct; judge only whether it addresses the question.
+
+Conversation so far:
+{history}
+
+Customer question:
+{question}
+
+Answer:
+{answer}
+
+Decide:
+- "noncommittal": true if the answer says it doesn't know, doesn't have the information, can't help, or declines. Otherwise false.
+- "verdict":
+  - "relevant": it directly addresses what was asked. Asking the customer a clarifying question about their situation also counts as relevant.
+  - "partial": it addresses only part of the question, or buries the answer in unrelated content.
+  - "irrelevant": it doesn't address the question. A noncommittal answer counts as irrelevant.
+
+Reply with only a JSON object in this format:
+{"reason": "<one or two sentences>", "noncommittal": false, "verdict": "relevant"}
